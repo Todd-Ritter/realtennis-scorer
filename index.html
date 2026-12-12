@@ -395,7 +395,10 @@ function apply(s,p,m){
   if(p.out==="chase")r.warn="Chase laid while a chase was being played";
   if(p.win==null){r.warn="No winner picked";return r}
   if(s.play){r.cres=p.win===attacker(s)?"Won by attacker":"Won by defender";shiftChase(s)}
-  winPt(s,p.win,m,r);return r;
+  winPt(s,p.win,m,r);
+  /* Law 8.2: one chase outstanding and the score reaches game point (40 or advantage, deuce included) -> change ends */
+  if(!s.play&&s.ch.length&&(s.pts[0]>=3||s.pts[1]>=3)){s.srv=1-s.srv;s.play=true;r.change=true}
+  return r;
 }
 function replay(){
   const m=M.meta;let s=startState(m);const ctx=[];
