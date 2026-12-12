@@ -40,6 +40,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .ghost{min-height:48px;padding:8px 18px;border-radius:10px;border:1.5px solid var(--edge);background:var(--bg);font-weight:500}
 .go{min-height:56px;padding:10px 26px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:600;font-size:17px}
 .go:disabled{opacity:.35;cursor:default}
+.ghost:disabled{opacity:.4;cursor:default}
 .danger{color:#b42318}
 .stat{font-size:13px;color:var(--mut);white-space:nowrap}
 @media(hover:hover){.tb:hover,.ghost:hover,.opt:not(:disabled):not(.sel):hover,.sub:not(.sel):hover,.jb:not(.sel):hover,.nudge:not(:disabled):hover,.seg button:not(.on):hover,.mrow button:hover{background:var(--hov);border-color:var(--acc);color:var(--acc)}}
@@ -117,7 +118,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     <section class="col"><div class="ch"><h2>Return</h2><span class="who" id="wRt"></span></div><div class="opts" id="oRt"></div><div class="subs" id="sRt"></div></section>
     <section class="col"><div class="ch"><h2>Ball 3</h2><span class="who" id="wB3"></span></div><div id="oB3"></div></section>
     <section class="col"><div class="ch"><h2>Point end</h2></div>
-      <div class="subs" style="border:0;padding:0;min-height:0"><div class="q">Who won the point (chase laid: who hit it)</div></div>
+      <div class="subs" style="border:0;padding:0;min-height:0"><div class="q">Who won the point (for a new chase: who hit it)</div></div>
       <div class="opts" id="oWin"></div>
       <div class="opts two" id="oOut"></div>
       <div id="oChase"></div>
@@ -137,7 +138,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </style>
   <div class="rbar">
     <button class="go" id="rec" disabled>Record point</button>
-    <button class="ghost" id="undo">Undo last point</button>
+    <button class="ghost" id="undo">Edit last point</button>
     <div class="last"><h3>Last 3 points</h3><ol id="last"></ol></div>
   </div>
 </section>
@@ -351,7 +352,7 @@ const BALL3={
   "Other (cut)":{groups:[["Direction",["Down the line","Cross court"]],["Did he get it?",["Yes","No"]]]}};
 /* Serve versions: true = pick in a pop-up after tapping the serve; false = buttons under the serve list */
 const SERVE_POPUP=false;
-const OUTCOMES=[["target","Target"],["forced","Forced error"],["unforced","Unforced error"],["chase","Chase laid…"],["off","Chase off"]];
+const OUTCOMES=[["target","Target"],["forced","Forced error"],["unforced","Unforced error"],["chase","Chase…"],["off","Chase off"]];
 /* ===================================================================== */
 
 const SV=["Better than half a yard","Half a yard","Better than 1 yard","1 yard","Worse than 1 yard","1 and 2","Better than 2 yards","2 yards","Worse than 2 yards","2 and 3","Better than 3 yards","3 yards","Worse than 3 yards","3 and 4","Better than 4 yards","4 yards","Worse than 4 yards","4 and 5","Better than 5 yards","5 yards","Worse than 5 yards","5 and 6","Better than 6 yards","6 yards","Worse than 6 yards","1/2 yard worse than 6 yards","Better than Last Gallery","Last Gallery","Worse than Last Gallery","1/2 yard worse than Last Gallery","Nearly a yard worse than Last Gallery","A yard worse than Last Gallery","More than a yard worse than Last Gallery","A yard better than Second Gallery","Better than Second Gallery","Second Gallery","Worse than Second Gallery","Better than the Door","The Door","Worse than the Door","Better than First Gallery","First Gallery","Chase the Line"];
@@ -383,6 +384,15 @@ function winPt(s,w,m,r){
   }else if(s.pts[0]>=4&&s.pts[0]===s.pts[1]){s.pts=[3,3]}
 }
 function shiftChase(s){s.ch.shift();if(!s.ch.length)s.play=false}
+/* played = chase being played for, land = chase the ball made now, att = attacking player.
+   Better = nearer the back wall on the same side. Service side: lower in the list; hazard side: further from the net (higher). */
+function chaseVs(played,land,att){
+  const sp=played<NS,sl=land<NS;
+  if(sp!==sl)return{win:1-att,why:"other side"};
+  if(land===played)return{off:true};
+  const better=sp?land<played:land>played;
+  return{win:better?att:1-att,why:better?"better":"worse"};
+}
 function apply(s,p,m){
   const r={};
   if(p.out==="off"){if(s.play){r.cres="Chase off";shiftChase(s)}else r.warn="Chase off, but no chase was being played";return r}
@@ -392,10 +402,17 @@ function apply(s,p,m){
     if(s.ch.length>=2||(s.ch.length===1&&(s.pts[0]>=3||s.pts[1]>=3))){s.srv=1-s.srv;s.play=true;r.change=true}
     return r;
   }
-  if(p.out==="chase")r.warn="Chase laid while a chase was being played";
-  if(p.win==null){r.warn="No winner picked";return r}
-  if(s.play){r.cres=p.win===attacker(s)?"Won by attacker":"Won by defender";shiftChase(s)}
-  winPt(s,p.win,m,r);
+  let w=p.win;
+  if(p.out==="chase"){ /* a chase made while one is being played off decides it (Law 9.3) */
+    if(p.chase==null){r.warn="Chase picked with no chase chosen";return r}
+    const x=chaseVs(s.ch[0],p.chase,attacker(s));r.land=p.chase;
+    if(x.off){r.cres="Chase off";shiftChase(s);return r}
+    w=x.win;
+  }
+  if(w==null){r.warn="No winner picked";return r}
+  r.win=w;
+  if(s.play){r.cres=w===attacker(s)?"Won by attacker":"Won by defender";shiftChase(s)}
+  winPt(s,w,m,r);
   /* Law 8.2: one chase outstanding and the score reaches game point (40 or advantage, deuce included) -> change ends */
   if(!s.play&&s.ch.length&&(s.pts[0]>=3||s.pts[1]>=3)){s.srv=1-s.srv;s.play=true;r.change=true}
   return r;
@@ -439,6 +456,8 @@ function describe(i){
   let end="";
   if(p.out==="off")end="Chase off";
   else if(p.out==="chase"&&!c.play)end=`${last(P(p.win))} laid chase ${CH[p.chase]}`;
+  else if(p.out==="chase"&&c.r.cres==="Chase off")end=`Chase off · ball made ${CH[c.cp]} again, no point`;
+  else if(p.out==="chase"&&c.play&&c.r.win!=null)end=`Won by ${last(P(c.r.win))} · ${CH[p.chase]} vs ${CH[c.cp]} (${c.r.cres.toLowerCase()})`;
   else{const o=(OUTCOMES.find(o=>o[0]===p.out)||[])[1]||"";end=`Won by ${last(P(p.win))}${o?" · "+o.toLowerCase():""}`;if(c.r.cres)end+=` · ${c.r.cres.toLowerCase()} (${CH[c.cp]})`}
   if(c.r.game!=null)end+=` · game ${last(P(c.r.game))}`;
   return{main:end,detail:bits.join(" → ")};
@@ -470,12 +489,15 @@ function renderEntry(){
   }
   $("oB3").innerHTML=h;
   $("oWin").innerHTML=[0,1].map(i=>`<button class="opt ${sel.win===i?"sel":""}" data-win="${i}" ${sel.out==="off"?"disabled":""}>${esc(P(i))}</button>`).join("");
-  $("oOut").innerHTML=OUTCOMES.filter(o=>c.play?o[0]!=="chase":o[0]!=="off").map(o=>{const dim=sel.win==null&&o[0]!=="off";return `<button class="opt ${sel.out===o[0]?"sel":""} ${dim?"dim":""}" data-out="${o[0]}" ${dim?'disabled aria-disabled="true"':""}>${o[1]}</button>`}).join("");
-  $("oChase").innerHTML=sel.out==="chase"&&sel.chase!=null?`<div class="chosen"><span>Chase: <b>${esc(CH[sel.chase])}</b></span><button id="chg">Change</button></div>`:"";
-  const ok=sel.out==="off"||(sel.win!=null&&sel.out&&(sel.out!=="chase"||sel.chase!=null));
-  const r=$("rec");r.disabled=!ok;r.textContent=editing!=null?"Save changes":sel.out==="chase"&&sel.chase==null&&sel.win!=null?"Pick the chase…":"Record point";
-  if(sel.out==="chase"&&sel.chase==null&&sel.win!=null)r.disabled=false;
-  $("undo").disabled=!M.points.length||editing!=null;
+  const playChase=c.play&&sel.out==="chase";
+  $("oWin").querySelectorAll("button").forEach(b=>{b.disabled=playChase;b.classList.toggle("dim",playChase)});
+  $("oOut").innerHTML=OUTCOMES.filter(o=>o[0]!=="off").map(o=>{const dim=sel.win==null&&!(c.play&&o[0]==="chase");return `<button class="opt ${sel.out===o[0]?"sel":""} ${dim?"dim":""}" data-out="${o[0]}" ${dim?'disabled aria-disabled="true"':""}>${o[1]}</button>`}).join("");
+  let pv="";if(playChase&&sel.chase!=null){const x=chaseVs(c.cp,sel.chase,c.att);pv=x.off?`<br>Same as ${esc(CH[c.cp])}: <b>chase off</b>, no point`:`<br>vs ${esc(CH[c.cp])}: <b>${esc(last(P(x.win)))} wins</b> (${x.why==="other side"?"other side of the net":x.why})`}
+  $("oChase").innerHTML=(sel.out==="chase"&&sel.chase!=null?`<div class="chosen"><span>${playChase?"Ball made":"Chase"}: <b>${esc(CH[sel.chase])}</b>${pv}</span><button id="chg">Change</button></div>`:"")+(c.play&&!sel.out?`<div class="hint">Playing for ${esc(CH[c.cp])}. If the ball made a chase, tap Chase and pick where; the app decides the point. The same chase is chase off.</div>`:"");
+  const ok=sel.out==="off"||(playChase&&sel.chase!=null)||(sel.win!=null&&sel.out&&(sel.out!=="chase"||sel.chase!=null));
+  const needPick=sel.out==="chase"&&sel.chase==null&&(sel.win!=null||playChase);
+  const r=$("rec");r.disabled=!ok&&!needPick;r.textContent=editing!=null&&!needPick?"Save changes":needPick?"Pick the chase…":"Record point";
+  $("undo").disabled=!M.points.length;$("undo").hidden=editing!=null;
 }
 function renderAll(){
   let h="",g=null;
@@ -497,24 +519,25 @@ document.querySelector(".board").addEventListener("click",e=>{
   else if(d.tog!=null)sel.b3[d.tog]=!sel.b3[d.tog];
   else if(Object.keys(d).some(k=>k.startsWith("grp-"))){const k=Object.keys(d).find(k=>k.startsWith("grp-")),gi=+k.slice(4),q=BALL3[sel.rt].groups[gi][0];sel.b3[q]=sel.b3[q]===d[k]?null:d[k]}
   else if(d.win!=null){const v=+d.win;sel.win=sel.win===v?null:v;if(sel.win==null&&sel.out!=="off"){sel.out=null;sel.chase=null}if(sel.out==="chase"&&sel.win!=null&&sel.chase==null)openSheet()}
-  else if(d.out!=null){sel.out=sel.out===d.out?null:d.out;if(sel.out==="off")sel.win=null;if(sel.out!=="chase")sel.chase=null;if(sel.out==="chase"&&sel.win!=null&&sel.chase==null)openSheet()}
+  else if(d.out!=null){const pc=ctxNow();sel.out=sel.out===d.out?null:d.out;if(sel.out==="off"||(pc.play&&sel.out==="chase"))sel.win=null;if(sel.out!=="chase")sel.chase=null;if(sel.out==="chase"&&sel.chase==null&&(sel.win!=null||pc.play))openSheet(pc.play?pc.cp:undefined)}
   else if(t.id==="chg"){openSheet(sel.chase)}
   renderEntry();
 });
-function pointFromSel(){return{sv:sel.sv,svv:sel.svv,rt:sel.rt,rtv:sel.rtv,b3:clone(sel.b3),win:sel.out==="off"?null:sel.win,out:sel.out,chase:sel.out==="chase"?sel.chase:null,t:Date.now()}}
+function pointFromSel(){const pc=ctxNow();return{sv:sel.sv,svv:sel.svv,rt:sel.rt,rtv:sel.rtv,b3:clone(sel.b3),win:sel.out==="off"||(pc.play&&sel.out==="chase")?null:sel.win,out:sel.out,chase:sel.out==="chase"?sel.chase:null,t:Date.now()}}
 $("rec").addEventListener("click",()=>{
-  if(sel.out==="chase"&&sel.chase==null){openSheet();return}
+  if(sel.out==="chase"&&sel.chase==null){const pc=ctxNow();openSheet(pc.play?pc.cp:undefined);return}
   if(editing!=null){const old=M.points[editing];const p=pointFromSel();p.t=old.t;M.points[editing]=p;const k=editing;editing=null;sel=blank();render();persist(k)}
   else{M.points.push(pointFromSel());sel=blank();render();persist(M.points.length-1)}
 });
-$("undo").addEventListener("click",()=>{if(!M.points.length||editing!=null)return;M.points.pop();sel=blank();render();persist(M.points.length)});
+$("undo").addEventListener("click",()=>{if(!M.points.length||editing!=null)return;editPoint(M.points.length-1)});
+function editPoint(i){editing=i;const p=M.points[i];sel={sv:p.sv,svv:p.svv,rt:p.rt,rtv:p.rtv,b3:clone(p.b3||{}),win:p.win,out:p.out,chase:p.chase};show("score");window.scrollTo(0,0)}
 $("cancelEdit").addEventListener("click",()=>{editing=null;sel=blank();render()});
 let delArm=false;
 $("delPt").addEventListener("click",()=>{if(!delArm){delArm=true;$("delPt").textContent="Tap again to delete";setTimeout(()=>{delArm=false;$("delPt").textContent="Delete point"},3000);return}
   delArm=false;$("delPt").textContent="Delete point";const k=editing;M.points.splice(k,1);editing=null;sel=blank();render();persist(k,true)});
 $("toAll").addEventListener("click",()=>show("all"));
 $("allx").addEventListener("click",()=>show("score"));
-$("pl").addEventListener("click",e=>{const b=e.target.closest("[data-ed]");if(!b)return;editing=+b.dataset.ed;const p=M.points[editing];sel={sv:p.sv,svv:p.svv,rt:p.rt,rtv:p.rtv,b3:clone(p.b3||{}),win:p.win,out:p.out,chase:p.chase};show("score")});
+$("pl").addEventListener("click",e=>{const b=e.target.closest("[data-ed]");if(!b)return;editPoint(+b.dataset.ed)});
 function show(v){view=v;$("vAll").hidden=v!=="all";$("vHome").hidden=v!=="home";$("vSetup").hidden=v!=="setup";$("vScore").hidden=false;if(v==="all")renderAll();if(v==="home")renderHome();if(v==="score")render()}
 
 function openPop(){const sv=SERVES.find(o=>o.k===sel.sv);if(!sv||!sv.v.length)return;
@@ -622,14 +645,14 @@ $("fGo").addEventListener("click",()=>{
 /* ---------------- CSV export ---------------- */
 function csvFor(m){
   const keep=M;M=m;replay();
-  const H=["match","event","date","point","set","games_before","score_before","server","receiver","situation","chase_played","chase_played_side","chase_played_rank","chase_attacker","serve","serve_version","return","return_version","ball3_after","ball3_detail","winner","outcome","chase_laid","chase_laid_side","chase_laid_rank","chase_laid_group","chase_result","game_won_by","score_after","games_after","sets_after","ends_changed","warning","recorded_at"];
+  const H=["match","event","date","point","set","games_before","score_before","server","receiver","situation","chase_played","chase_played_side","chase_played_rank","chase_attacker","serve","serve_version","return","return_version","ball3_after","ball3_detail","winner","outcome","chase_laid","chase_laid_side","chase_laid_rank","chase_laid_group","chase_landed","chase_result","game_won_by","score_after","games_after","sets_after","ends_changed","warning","recorded_at"];
   const q=v=>{v=v==null?"":String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const mt=`${m.meta.p[0]} v ${m.meta.p[1]}`;
   const rows=m.points.map((p,i)=>{const c=D.ctx[i],b=c.b,a=c.a,laid=p.out==="chase"&&!c.play,o=OUTCOMES.find(x=>x[0]===p.out);
     const t=new Date(p.t||0),ts=`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
     return[mt,m.meta.event,m.meta.date,i+1,b.st[0]+b.st[1]+1,`${b.gm[0]}–${b.gm[1]}`,scTxt(b),m.meta.p[c.srv],m.meta.p[1-c.srv],c.sit,c.cp!=null?CH[c.cp]:"",c.cp!=null?(c.cp<NS?"Service":"Hazard"):"",rank(c.cp),c.att!=null?m.meta.p[c.att]:"",
-      p.sv,p.svv,p.rt,p.rtv,p.rt&&BALL3[p.rt]?p.rt:"",b3Text(p),p.win!=null?m.meta.p[p.win]:"",o?o[1].replace("…",""):"",
-      laid?CH[p.chase]:"",laid?(p.chase<NS?"Service":"Hazard"):"",laid?rank(p.chase):"",laid?SIT(p.chase):"",c.r.cres||"",c.r.game!=null?m.meta.p[c.r.game]:"",scTxt(a),`${a.gm[0]}–${a.gm[1]}`,`${a.st[0]}–${a.st[1]}`,c.r.change?"Yes":"",c.r.warn||"",ts].map(q).join(",")});
+      p.sv,p.svv,p.rt,p.rtv,p.rt&&BALL3[p.rt]?p.rt:"",b3Text(p),(p.win??c.r.win)!=null?m.meta.p[p.win??c.r.win]:"",o?(c.play&&p.out==="chase"?"Chase played off":o[1].replace("…","")):"",
+      laid?CH[p.chase]:"",laid?(p.chase<NS?"Service":"Hazard"):"",laid?rank(p.chase):"",laid?SIT(p.chase):"",c.play&&p.out==="chase"&&p.chase!=null?CH[p.chase]:"",c.r.cres||"",c.r.game!=null?m.meta.p[c.r.game]:"",scTxt(a),`${a.gm[0]}–${a.gm[1]}`,`${a.st[0]}–${a.st[1]}`,c.r.change?"Yes":"",c.r.warn||"",ts].map(q).join(",")});
   M=keep;if(M)replay();
   return [H.join(",")].concat(rows).join("\n")+"\n";
 }
