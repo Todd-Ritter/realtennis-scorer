@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Real Tennis Scorer</title>
+<meta name="theme-color" content="#1a5fd6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RT Scorer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+/* VOICE work tool, calm and exact, a courtside scoring tablet
+   IDEA the marker's scoreboard and the court floor: four stations of a point read left to right
+   PICTURE the live entry board (serve, return, ball 3, point end) under the scoreboard; the floor strip for chases
+   COLOUR white, dark ink, one blue for selection, warm floor tan, tennis-ball dot for the server
+   TYPE the iPad system font throughout, tabular figures for scores
+   LAYOUT top bar, scoreboard, four columns, record bar; stacks to two then one column on small screens */
+:root{color-scheme:light;--bg:#ffffff;--ink:#121417;--mut:#5b626b;--pan:#f2f3f5;--edge:#d7dbe0;--floor:#b98b5e;--acc:#1a5fd6;--hov:#e8f0fe;--warn:#b54708}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px max(3vw,16px);border-bottom:1px solid var(--edge)}
+.top .ttl{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .ttl small{display:block;font-weight:400;color:var(--mut);font-size:13px}
+.tb{min-height:44px;padding:8px 14px;border:1.5px solid var(--edge);background:var(--pan);border-radius:10px;font-weight:600;font-size:15px}
+.ghost{min-height:48px;padding:8px 18px;border-radius:10px;border:1.5px solid var(--edge);background:var(--bg);font-weight:500}
+.go{min-height:56px;padding:10px 26px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:600;font-size:17px}
+.go:disabled{opacity:.35;cursor:default}
+.danger{color:#b42318}
+.stat{font-size:13px;color:var(--mut);white-space:nowrap}
+@media(hover:hover){.tb:hover,.ghost:hover,.opt:not(:disabled):not(.sel):hover,.sub:not(.sel):hover,.jb:not(.sel):hover,.nudge:not(:disabled):hover,.seg button:not(.on):hover,.mrow button:hover{background:var(--hov);border-color:var(--acc);color:var(--acc)}}
+.tb:active,.ghost:active,.opt:not(.sel):active,.sub:not(.sel):active,.jb:active,.nudge:active{background:var(--hov);border-color:var(--acc)}
+</style>
+
+<!-- ============ SCORING SCREEN ============ -->
+<section id="vScore">
+  <div class="top">
+    <button class="tb" id="toHome">‹ Matches</button>
+    <div class="ttl" id="mTitle"></div>
+    <span class="stat" id="saveStat"></span>
+    <button class="tb" id="toAll">All points</button>
+    <button class="tb" id="exp1">Export CSV</button>
+  </div>
+
+<style>
+.sb{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr) minmax(0,.9fr);gap:12px 24px;align-items:center;padding:12px max(3vw,16px);border-bottom:1px solid var(--edge)}
+.sbt{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:0 18px;align-items:baseline}
+.sbt .h{font-size:12px;color:var(--mut);text-align:right}
+.nm{font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut)}
+.nm.srv{font-weight:700;color:var(--ink)}
+.dot{display:inline-block;width:13px;height:13px;border-radius:50%;background:#cde61f;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15);margin-right:9px;vertical-align:0;visibility:hidden}
+.nm.srv .dot{visibility:visible}
+.num{font-size:24px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.num.pt{min-width:2.3em}
+.box{border-left:1px solid var(--edge);padding-left:20px}
+.box .h{font-size:12px;color:var(--mut)}
+.sit{font-size:19px;font-weight:600;line-height:1.25;margin-top:2px}
+.sit.on{color:var(--acc)}
+.chip{display:inline-block;background:var(--pan);border:1px solid var(--edge);border-radius:6px;padding:2px 9px;margin:4px 6px 0 0;font-size:15px;font-weight:500;white-space:nowrap}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.note{font-size:12px;color:var(--mut);margin-top:4px}
+.ban{background:var(--acc);color:#fff;padding:9px max(3vw,16px);font-weight:600}
+.editbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--hov);border-bottom:1px solid var(--acc);padding:8px max(3vw,16px);font-weight:600}
+.editbar span{flex:1}
+@media(max-width:900px){.sb{grid-template-columns:1fr 1fr}.sbt{grid-column:1/-1}.box:first-of-type{border-left:0;padding-left:0}}
+@media(max-width:600px){.sb{grid-template-columns:1fr}.box{border-left:0;padding-left:0}.nm{font-size:17px}.num{font-size:20px}}
+</style>
+  <header class="sb">
+    <div class="sbt" id="sbt"></div>
+    <div class="box"><div class="h">Situation</div><div class="sit" id="sit"></div><div class="note" id="sitn"></div></div>
+    <div class="box"><div class="h">Active chases</div><div id="chs"></div><div class="note" id="chn"></div></div>
+  </header>
+  <div class="ban" id="ban" hidden></div>
+  <div class="editbar" id="editbar" hidden><span id="editTxt"></span><button class="ghost danger" id="delPt">Delete point</button><button class="ghost" id="cancelEdit">Cancel edit</button></div>
+
+<style>
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:12px max(3vw,16px)}
+.col{border:1px solid var(--edge);border-radius:12px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.ch{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ch h2{margin:0;font-size:17px}
+.ch .who{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opts{display:grid;gap:6px}
+.opts.two{grid-template-columns:1fr 1fr}
+.opt{min-height:48px;padding:8px 12px;border:1.5px solid var(--edge);background:var(--pan);border-radius:10px;font-weight:500;font-size:16px;text-align:left;line-height:1.2}
+.opt.sel{background:var(--acc);color:#fff;border-color:var(--acc)}
+.opt:disabled{opacity:.35;cursor:default}
+.opt.dim{opacity:.45}
+.subs{border-top:1px dashed var(--edge);padding-top:8px;min-height:62px}
+.subs .q{font-size:13px;color:var(--mut);margin-bottom:5px}
+.subs .row{display:flex;flex-wrap:wrap;gap:6px}
+.sub{min-height:44px;padding:6px 12px;border:1.5px solid var(--edge);background:var(--bg);border-radius:9px;font-size:15px;font-weight:500}
+.sub.sel{background:var(--acc);border-color:var(--acc);color:#fff}
+.sub.tog.sel::before{content:"✓ "}
+#oB3 .opts .sub{text-align:left}
+.hint{font-size:14px;color:var(--mut);padding:6px 0}
+.chosen{font-size:15px;background:var(--hov);border:1px solid var(--acc);border-radius:9px;padding:8px 10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.chosen button{border:0;background:none;color:var(--acc);font-weight:600;min-height:36px}
+@media(max-width:1000px){.board{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.board{grid-template-columns:1fr}}
+</style>
+  <main class="board">
+    <section class="col"><div class="ch"><h2>Serve</h2><span class="who" id="wSv"></span></div><div class="opts" id="oSv"></div><div class="subs" id="sSv"></div></section>
+    <section class="col"><div class="ch"><h2>Return</h2><span class="who" id="wRt"></span></div><div class="opts" id="oRt"></div><div class="subs" id="sRt"></div></section>
+    <section class="col"><div class="ch"><h2>Ball 3</h2><span class="who" id="wB3"></span></div><div id="oB3"></div></section>
+    <section class="col"><div class="ch"><h2>Point end</h2></div>
+      <div class="subs" style="border:0;padding:0;min-height:0"><div class="q">Who won the point (chase laid: who hit it)</div></div>
+      <div class="opts" id="oWin"></div>
+      <div class="opts two" id="oOut"></div>
+      <div id="oChase"></div>
+    </section>
+  </main>
+
+<style>
+.rbar{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:12px 16px;align-items:start;padding:4px max(3vw,16px) 20px}
+.rbar .go{min-width:190px}
+.last h3{margin:0 0 2px;font-size:13px;font-weight:600;color:var(--mut)}
+.last ol{list-style:none;margin:0;padding:0}
+.last li,.pl li{display:grid;grid-template-columns:2.4em minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px solid var(--edge);font-size:14px;line-height:1.35}
+.n{color:var(--mut);font-variant-numeric:tabular-nums}
+.sc{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wn{color:var(--warn);font-weight:600}
+@media(max-width:700px){.rbar{grid-template-columns:1fr 1fr}.last{grid-column:1/-1}.rbar .go{min-width:0}}
+</style>
+  <div class="rbar">
+    <button class="go" id="rec" disabled>Record point</button>
+    <button class="ghost" id="undo">Undo last point</button>
+    <div class="last"><h3>Last 3 points</h3><ol id="last"></ol></div>
+  </div>
+</section>
+
+<!-- ============ ALL POINTS ============ -->
+<style>
+.full{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);display:flex;flex-direction:column;z-index:5}
+.fh{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px max(3vw,16px);border-bottom:1px solid var(--edge)}
+.fh h2{margin:0;font-size:26px;letter-spacing:-.01em}
+.fh .stat{display:block}
+.pl{overflow-y:auto;padding:0 max(3vw,16px) 30px;flex:1}
+.pl h3{position:sticky;top:0;background:var(--bg);margin:0;padding:12px 0 6px;font-size:14px;font-weight:600;color:var(--mut);border-bottom:1px solid var(--edge);z-index:1}
+.pl ol{list-style:none;margin:0;padding:0}
+.pl li{grid-template-columns:2.4em minmax(0,1fr) auto auto;align-items:center;padding:8px 0;font-size:15px}
+.pl .d{color:var(--mut);font-size:13px}
+.pl .ed{min-height:40px;padding:4px 14px;border:1.5px solid var(--edge);background:var(--pan);border-radius:9px;font-weight:600}
+</style>
+<section class="full" id="vAll" hidden>
+  <div class="fh"><div><h2>All points</h2><span class="stat" id="allc"></span></div><button class="ghost" id="allx">Back to scoring</button></div>
+  <div class="pl" id="pl"></div>
+</section>
+
+<!-- ============ MATCHES ============ -->
+<style>
+.page{max-width:900px;margin:0 auto;padding:22px max(3vw,16px) 40px}
+.page h1{font-size:34px;line-height:1.05;letter-spacing:-.02em;margin:0 0 6px}
+.lead{color:var(--mut);margin:0 0 18px}
+.mlist{display:grid;gap:10px;margin:14px 0}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--edge);border-radius:12px;padding:12px 14px}
+.mrow b{display:block;font-size:17px}
+.mrow .d{color:var(--mut);font-size:14px}
+.mrow .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.mrow button{min-height:44px;padding:6px 14px;border:1.5px solid var(--edge);background:var(--pan);border-radius:9px;font-weight:600}
+.rbtn{display:inline-flex;align-items:center;min-height:44px;padding:6px 14px;border:1.5px solid var(--edge);background:var(--pan);border-radius:9px;font-weight:600;cursor:pointer}
+.empty{color:var(--mut);border:1px dashed var(--edge);border-radius:12px;padding:18px;text-align:center}
+</style>
+<section class="full" id="vHome" hidden>
+  <div class="page" style="overflow-y:auto">
+    <h1>Matches</h1>
+    <p class="lead" id="storeNote">Checking where matches can be saved…</p>
+    <button class="go" id="newM">New match</button>
+    <div class="mlist" id="mlist"></div>
+    <div class="mlist"><div class="mrow"><div><b>Backup</b><span class="d">Saves every match in one file you can keep in Files or Google Drive, and restore on this or another iPad.</span></div><div class="acts"><button id="bkOut">Back up all</button><label class="rbtn">Restore<input type="file" id="bkIn" accept=".json,application/json" hidden></label></div></div></div>
+    <div class="mlist"><div class="mrow"><div><b>Sample: B. Taylor-Matthews v N. Howell</b><span class="d">For trying the app. Not saved.</span></div><div class="acts"><button id="openSample">Open</button></div></div></div>
+  </div>
+</section>
+
+<!-- ============ NEW MATCH ============ -->
+<style>
+.form{display:grid;gap:14px;max-width:560px}
+.form label{display:grid;gap:4px;font-weight:600;font-size:15px}
+.form input,.form select{min-height:48px;padding:8px 12px;border:1.5px solid var(--edge);border-radius:9px;background:var(--bg);font-size:16px;font-weight:400}
+.form .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form .three{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px 12px;align-items:center}
+.form details{border:1px solid var(--edge);border-radius:12px;padding:10px 14px}
+.form summary{cursor:pointer;font-weight:600;min-height:32px}
+.seg2{display:flex;border:1.5px solid var(--edge);border-radius:10px;padding:3px;background:var(--pan)}
+.seg2 button{flex:1;min-height:44px;border:0;border-radius:8px;background:transparent;font-weight:600;color:var(--mut)}
+.seg2 button.on{background:var(--acc);color:#fff}
+.err{color:#b42318;font-size:14px;min-height:20px}
+</style>
+<section class="full" id="vSetup" hidden>
+  <div class="page" style="overflow-y:auto">
+    <h1>New match</h1>
+    <p class="lead">Fill in who starts at each end. You can start partway through a match.</p>
+    <div class="form">
+      <label>Player starting at the service end (serving first)<input id="fA" placeholder="e.g. B. Taylor-Matthews" autocomplete="off"></label>
+      <label>Player starting at the hazard end<input id="fB" placeholder="e.g. N. Howell" autocomplete="off"></label>
+      <label>Event<input id="fEv" placeholder="e.g. 2026 Champions Trophy, RTC" autocomplete="off"></label>
+      <div class="two">
+        <label>Date<input id="fDt" type="date"></label>
+        <label>Games per set<input id="fGps" type="number" min="1" max="12" value="6" inputmode="numeric"></label>
+      </div>
+      <div><div style="font-weight:600;font-size:15px;margin-bottom:4px">At 40–40</div>
+        <div class="seg2" id="fSd"><button data-v="0" class="on">Deuce and advantage</button><button data-v="1">Sudden death</button></div></div>
+      <details id="fPart"><summary>Starting partway through</summary>
+        <p class="lead" style="margin:8px 0">Score when you start watching. Ends and serve follow the players above.</p>
+        <div class="three">
+          <span></span><b style="font-size:14px" id="lA">Service end</b><b style="font-size:14px" id="lB">Hazard end</b>
+          <span>Sets</span><input id="sA" type="number" min="0" value="0" inputmode="numeric"><input id="sB" type="number" min="0" value="0" inputmode="numeric">
+          <span>Games</span><input id="gA" type="number" min="0" value="0" inputmode="numeric"><input id="gB" type="number" min="0" value="0" inputmode="numeric">
+          <span>Points</span><select id="pA"><option value="0">0</option><option value="1">15</option><option value="2">30</option><option value="3">40</option><option value="4">Adv</option></select><select id="pB"><option value="0">0</option><option value="1">15</option><option value="2">30</option><option value="3">40</option><option value="4">Adv</option></select>
+        </div>
+      </details>
+      <div class="err" id="fErr"></div>
+      <div style="display:flex;gap:10px"><button class="go" id="fGo">Start scoring</button><button class="ghost" id="fCancel">Cancel</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CSV FALLBACK ============ -->
+<section class="full" id="vCsv" hidden>
+  <div class="fh"><div><h2 id="csvH">CSV export</h2><span class="stat" id="csvNote"></span></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="go" id="csvShare">Save or send…</button><button class="ghost" id="csvDl">Download</button><button class="ghost" id="csvCopy">Copy</button><button class="ghost" id="csvX">Close</button></div></div>
+  <textarea id="csvTxt" readonly style="flex:1;margin:12px max(3vw,16px) 20px;border:1px solid var(--edge);border-radius:10px;padding:10px;font:13px/1.4 ui-monospace,Menlo,monospace;resize:none"></textarea>
+</section>
+
+<style>
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+.veil.open{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);padding:18px max(3vw,16px) max(20px,env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease-out;max-height:92%;overflow-y:auto}
+.sheet.open{transform:none}
+.seg{display:flex;gap:0;margin:0 auto 14px;max-width:460px;border:1.5px solid var(--edge);border-radius:12px;padding:4px;background:var(--pan)}
+.seg button{flex:1;min-height:52px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:16px;color:var(--mut)}
+.seg button.on{background:var(--acc);color:#fff}
+.rd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}
+.rdn{text-align:center}
+.rdn{min-height:calc(2 * 1.1 * clamp(30px,4.4vw,44px) + 28px);display:flex;flex-direction:column;justify-content:center}
+.big{font-size:clamp(30px,4.4vw,44px);font-weight:700;line-height:1.1;letter-spacing:-.01em}
+.meta{color:var(--mut);font-size:15px;margin-top:4px}
+.meta b{color:var(--ink);font-weight:600}
+.nudge{min-height:56px;width:clamp(120px,22vw,230px);border:1.5px solid var(--edge);background:var(--pan);border-radius:10px;padding:6px 12px;font-size:14px;line-height:1.25;color:var(--mut)}
+.nudge b{display:block;font-size:22px;color:var(--ink)}
+.nudge:disabled{opacity:.35}
+.scroll{overflow-x:auto;margin:6px -4px 0;padding:0 4px}
+.court{min-width:760px;padding:4px 22px 0}
+.bk{position:relative;height:26px;margin-bottom:6px}
+.bk span{position:absolute;top:0;height:26px;border-radius:5px;font-size:13px;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;background:var(--pan);color:var(--mut);border:1px solid var(--edge);transition:background .15s,color .15s}
+.bk span.on{background:var(--hov);color:var(--acc);border-color:var(--acc)}
+.rail{position:relative;padding-top:50px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.floor{position:relative;height:96px;background:var(--floor);border-radius:4px;box-shadow:inset 0 -6px 0 rgba(0,0,0,.12)}
+.tk{position:absolute;bottom:0;width:2px;height:16px;margin-left:-1px;background:rgba(255,255,255,.55)}
+.tk.a{height:100%;background:rgba(255,255,255,.9)}
+.tk.a.hy{height:25%;background:#8e9399}
+.gal{position:absolute;top:0;height:20px;background:rgba(0,0,0,.28);font-size:12px;color:#fff;padding-left:6px;line-height:20px;overflow:hidden;white-space:nowrap}
+.net{position:absolute;top:-10px;bottom:-10px;width:10px;margin-left:-5px;background:repeating-linear-gradient(0deg,#1d2024 0 4px,#e9e9e9 4px 6px);border-radius:2px}
+.end{position:absolute;top:30px;font-size:13px;color:var(--mut);white-space:nowrap}
+.mk{position:absolute;top:0;bottom:-6px;width:0;transition:left .08s ease-out}
+.mk i{position:absolute;left:-2px;top:44px;bottom:0;width:4px;background:var(--acc)}
+.mk b{position:absolute;left:-22px;top:0;width:44px;height:44px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.labs{position:relative;height:30px}
+.labs span{position:absolute;top:6px;transform:translateX(-50%);font-size:13px;font-weight:600;white-space:nowrap}
+.jumps{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center;align-content:start;margin-top:14px}
+.jumps .sl{margin:0}
+.jb{min-height:48px;min-width:52px;padding:6px 12px;border:1.5px solid var(--edge);background:var(--pan);border-radius:9px;font-weight:600;font-size:16px}
+.jb.sel{background:var(--acc);border-color:var(--acc);color:#fff}
+.sacts{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+@media(max-width:600px){.rd{grid-template-columns:1fr 1fr}.rdn{grid-column:1/-1;order:-1}.nudge{width:auto}.jumps{grid-template-columns:1fr}}
+.jumps .row{display:flex;flex-wrap:wrap;gap:8px}
+.sl{font-size:14px;color:var(--mut)}
+</style>
+<style>
+.pop{position:fixed;inset:0;background:rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;padding:16px;z-index:8;opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
+.pop.open{opacity:1;visibility:visible;transition:opacity .22s ease}
+.popc{background:var(--bg);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px;width:min(460px,100%);transform:translateY(14px) scale(.97);transition:transform .26s cubic-bezier(.2,.8,.2,1)}
+.pop.open .popc{transform:none}
+.popc h2{margin:0 0 2px;font-size:22px}
+.popc p{margin:0 0 14px;color:var(--mut);font-size:14px}
+.popc .opts{gap:8px}
+.popc .opt{min-height:56px;font-size:18px}
+.popc .pa{display:flex;justify-content:space-between;gap:10px;margin-top:14px}
+</style>
+<div class="pop" id="pop" role="dialog" aria-label="Serve version"><div class="popc">
+  <h2 id="popT"></h2><p>Pick the version, or skip it.</p>
+  <div class="opts" id="popO"></div>
+  <div class="pa"><button class="ghost" id="popSkip">Skip version</button><button class="ghost" id="popUndo">Remove serve</button></div>
+</div></div>
+<div class="veil" id="veil"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Choose chase">
+  <div class="seg" id="seg">
+    <button data-m="S" class="on">Service end chase</button>
+    <button data-m="H">Hazard chase</button>
+  </div>
+  <div class="rd">
+    <button class="nudge" id="prev"></button>
+    <div class="rdn"><div class="big cond" id="cname"></div><div class="meta" id="cmeta"></div></div>
+    <button class="nudge" id="next"></button>
+  </div>
+  <div class="scroll">
+    <div class="court">
+      <div class="bk" id="bk"></div>
+      <div class="rail" id="rail">
+        <div id="ends"></div>
+        <div class="floor" id="floor"></div>
+        <div class="mk" id="mk"><i></i><b></b></div>
+      </div>
+      <div class="labs" id="labs"></div>
+    </div>
+  </div>
+  <div class="jumps">
+    <div class="sl" id="lS">Service end</div><div class="row" id="jS"></div>
+    <div class="sl" id="lH">Hazard</div><div class="row" id="jH"></div>
+  </div>
+  <div class="sacts">
+    <button class="ghost" id="cancel">Cancel</button>
+    <button class="go" id="conf">Confirm chase</button>
+  </div>
+</div>
+
+<script>
+{
+/* =====================================================================
+   OPTION LISTS — edit these to add or rename buttons.
+   Each serve/return has a name (k) and its versions (v; empty = none).
+   ===================================================================== */
+const SERVES=[
+  {k:"Railroad",v:["Fast","Slow"]},
+  {k:"Demi pique",v:["1 bounce","2 bounces"]},
+  {k:"High serve",v:["Return from left side","Return from right side"]},
+  {k:"Underarm twist",v:["His wall first","Hits penthouse first"]},
+  {k:"Bobble",v:[]}];
+const RETURNS=[
+  {k:"Volley",v:["Cross court","Down the line","Force"]},
+  {k:"Force",v:["Left side","Right side","Main wall"]},
+  {k:"Boast",v:[]},
+  {k:"Other (cut)",v:["Cross court","Down the line"]}];
+/* Ball 3 follows the return type. toggles = any number on/off; one = pick one; groups = one from each group */
+const BALL3={
+  "Volley":{toggles:["Volleyed it","Was retrieving","Hit back wall first"]},
+  "Force":{groups:[["Did he get it?",["Yes, onto back penthouse","Yes, anywhere else","No"]]]},
+  "Boast":{groups:[["Did he get it?",["Yes, but lifted","Yes, comfortable","No"]]]},
+  "Other (cut)":{groups:[["Direction",["Down the line","Cross court"]],["Did he get it?",["Yes","No"]]]}};
+/* Serve versions: true = pick in a pop-up after tapping the serve; false = buttons under the serve list */
+const SERVE_POPUP=false;
+const OUTCOMES=[["target","Target"],["forced","Forced error"],["unforced","Unforced error"],["chase","Chase laid…"],["off","Chase off"]];
+/* ===================================================================== */
+
+const SV=["Better than half a yard","Half a yard","Better than 1 yard","1 yard","Worse than 1 yard","1 and 2","Better than 2 yards","2 yards","Worse than 2 yards","2 and 3","Better than 3 yards","3 yards","Worse than 3 yards","3 and 4","Better than 4 yards","4 yards","Worse than 4 yards","4 and 5","Better than 5 yards","5 yards","Worse than 5 yards","5 and 6","Better than 6 yards","6 yards","Worse than 6 yards","1/2 yard worse than 6 yards","Better than Last Gallery","Last Gallery","Worse than Last Gallery","1/2 yard worse than Last Gallery","Nearly a yard worse than Last Gallery","A yard worse than Last Gallery","More than a yard worse than Last Gallery","A yard better than Second Gallery","Better than Second Gallery","Second Gallery","Worse than Second Gallery","Better than the Door","The Door","Worse than the Door","Better than First Gallery","First Gallery","Chase the Line"];
+const HZ=["Hazard the Line","Hazard better than the Line","Hazard worse than First Gallery","Hazard First Gallery","Hazard better than First Gallery","Hazard worse than the Door","Hazard the Door","Hazard better than the Door","Hazard worse than Second Gallery","Hazard the Second Gallery","Hazard better than Second Gallery","Hazard half a yard worse than 2","Hazard worse than two","Hazard two yards","Hazard better than two","Hazard 1 and 2","Hazard worse than a yard","Hazard one yard","Hazard better than a yard","Hazard half a yard","Hazard better than half a yard"];
+const CH=SV.concat(HZ),NS=SV.length;
+const BK=[["2 or better",0,7],["Worse than 2 to Last Gallery",8,27],["Worse than Last Gallery",28,42],["Hazard",43,999]];
+const SIT=i=>i>=NS?"Hazard":i<=7?"Chase 2 or better":i<=27?"Chase worse than 2 to Last Gallery":"Anything worse than Last Gallery";
+const JS=[["½","Half a yard"],["1","1 yard"],["2","2 yards"],["3","3 yards"],["4","4 yards"],["5","5 yards"],["6","6 yards"],["LG","Last Gallery"],["2G","Second Gallery"],["D","The Door"],["1G","First Gallery"],["Line","Chase the Line"]];
+const JH=[["Line","Hazard the Line"],["1G","Hazard First Gallery"],["D","Hazard the Door"],["2G","Hazard the Second Gallery"],["2","Hazard two yards"],["1","Hazard one yard"],["½","Hazard half a yard"]];
+const $=id=>document.getElementById(id);
+const bucket=i=>BK.find(b=>i>=b[1]&&i<=b[2])[0];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const last=n=>String(n||"").trim().split(/\s+/).pop()||n;
+const rank=i=>i==null?"":i<NS?i+1:i-NS+1;
+
+/* ---------------- scoring engine: the score is always replayed from the points ---------------- */
+let M=null,D=null,sel=null,editing=null,view="score";
+const blank=()=>({sv:null,svv:null,rt:null,rtv:null,b3:{},win:null,out:null,chase:null});
+const attacker=s=>s.ch[0]>=NS?s.srv:1-s.srv;
+function startState(m){return{srv:0,pts:[...m.start.pts],gm:[...m.start.gm],st:[...m.start.st],ch:[],play:false}}
+function winPt(s,w,m,r){
+  const o=1-w;s.pts[w]++;
+  if(s.pts[w]>=4&&(m.sudden||s.pts[w]-s.pts[o]>=2)){
+    s.gm[w]++;s.pts=[0,0];s.ch=[];s.play=false;r.game=w;
+    if(s.gm[w]>=m.gps){s.st[w]++;s.gm=[0,0];r.set=w}
+  }else if(s.pts[0]>=4&&s.pts[0]===s.pts[1]){s.pts=[3,3]}
+}
+function shiftChase(s){s.ch.shift();if(!s.ch.length)s.play=false}
+function apply(s,p,m){
+  const r={};
+  if(p.out==="off"){if(s.play){r.cres="Chase off";shiftChase(s)}else r.warn="Chase off, but no chase was being played";return r}
+  if(p.out==="chase"&&!s.play){
+    if(p.chase==null){r.warn="Chase laid with no chase picked";return r}
+    s.ch.push(p.chase);
+    if(s.ch.length>=2||(s.ch.length===1&&(s.pts[0]>=3||s.pts[1]>=3))){s.srv=1-s.srv;s.play=true;r.change=true}
+    return r;
+  }
+  if(p.out==="chase")r.warn="Chase laid while a chase was being played";
+  if(p.win==null){r.warn="No winner picked";return r}
+  if(s.play){r.cres=p.win===attacker(s)?"Won by attacker":"Won by defender";shiftChase(s)}
+  winPt(s,p.win,m,r);return r;
+}
+function replay(){
+  const m=M.meta;let s=startState(m);const ctx=[];
+  M.points.forEach(p=>{const b=clone(s);const c={b,srv:s.srv,play:s.play,cp:s.play?s.ch[0]:null,att:s.play?attacker(s):null,sit:s.play?SIT(s.ch[0]):"No chase"};c.r=apply(s,p,m);c.a=clone(s);ctx.push(c)});
+  D={ctx,now:s};
+}
+const PT=["0","15","30","40"];
+function score(a,b){if(a>=3&&b>=3){if(a===b)return["40","40"];return a>b?["Adv",""]:["","Adv"]}return[PT[a],PT[b]]}
+const scTxt=s=>{const x=score(s.pts[0],s.pts[1]);return(x[0]||"–")+"–"+(x[1]||"–")};
+const P=i=>M.meta.p[i];
+
+/* ---------------- rendering: scoring screen ---------------- */
+function ctxNow(){return editing!=null?D.ctx[editing]:{b:D.now,srv:D.now.srv,play:D.now.play,cp:D.now.play?D.now.ch[0]:null,att:D.now.play?attacker(D.now):null,sit:D.now.play?SIT(D.now.ch[0]):"No chase"}}
+function renderBoard(){
+  const s=D.now,x=score(s.pts[0],s.pts[1]);
+  $("mTitle").innerHTML=`${esc(P(0))} v ${esc(P(1))}<small>${esc([M.meta.event,M.meta.date].filter(Boolean).join(" · "))}${M.sample?" · sample, not saved":""}</small>`;
+  $("sbt").innerHTML='<span></span><span class="h">Sets</span><span class="h">Games</span><span class="h">Points</span>'+
+    [0,1].map(i=>`<span class="nm ${s.srv===i?"srv":""}"><span class="dot"></span>${esc(P(i))}</span><span class="num">${s.st[i]}</span><span class="num">${s.gm[i]}</span><span class="num pt">${x[i]||"&nbsp;"}</span>`).join("");
+  const c=ctxNow();
+  $("sit").textContent=c.play?`Playing for ${CH[c.cp]}`:"No chase";$("sit").classList.toggle("on",c.play);
+  $("sitn").textContent=c.play?`${c.sit} · ${last(P(c.att))} attacking`:"Set automatically from the chases.";
+  $("chs").innerHTML=s.ch.length?s.ch.map((ci,k)=>`<span class="chip ${s.play&&k===0?"on":""}">${s.play?(k===0?"This point: ":"Next: "):""}${esc(CH[ci])}</span>`).join(""):'<span class="chip">None</span>';
+  $("chn").textContent=s.play?"":s.ch.length===1?"Change ends on the next chase, or at 40 or advantage.":"Ends change after two chases, or one at 40 or advantage.";
+  const lc=D.ctx[D.ctx.length-1];
+  const ban=$("ban");
+  if(editing==null&&lc&&lc.r.change){ban.hidden=false;ban.textContent=`Change ends. ${P(lc.a.srv)} now serving. Playing off ${CH[lc.a.ch[0]]}.`}
+  else ban.hidden=true;
+  $("editbar").hidden=editing==null;
+  if(editing!=null){const e=D.ctx[editing];$("editTxt").textContent=`Editing point ${editing+1} · score before ${scTxt(e.b)} · ${last(P(e.srv))} serving`}
+  $("last").innerHTML=M.points.map((p,i)=>i).slice(-3).reverse().map(i=>row(i)).join("")||'<li><span></span><span class="n">No points yet</span><span></span></li>';
+  $("saveStat").textContent=M.sample?"Sample, not saved":saveMsg;
+}
+function describe(i){
+  const p=M.points[i],c=D.ctx[i],bits=[];
+  if(p.sv)bits.push(p.sv+(p.svv?` (${p.svv})`:""));
+  if(p.rt)bits.push(p.rt+(p.rtv?` (${p.rtv})`:""));
+  const b3=b3Text(p);if(b3)bits.push("Ball 3: "+b3);
+  let end="";
+  if(p.out==="off")end="Chase off";
+  else if(p.out==="chase"&&!c.play)end=`${last(P(p.win))} laid chase ${CH[p.chase]}`;
+  else{const o=(OUTCOMES.find(o=>o[0]===p.out)||[])[1]||"";end=`Won by ${last(P(p.win))}${o?" · "+o.toLowerCase():""}`;if(c.r.cres)end+=` · ${c.r.cres.toLowerCase()} (${CH[c.cp]})`}
+  if(c.r.game!=null)end+=` · game ${last(P(c.r.game))}`;
+  return{main:end,detail:bits.join(" → ")};
+}
+function row(i,withEdit){
+  const d=describe(i),c=D.ctx[i];
+  return `<li><span class="n">${i+1}</span><span>${c.r.warn?`<span class="wn">⚠ ${esc(c.r.warn)}. </span>`:""}${esc(d.main)}${withEdit&&d.detail?`<br><span class="d">${esc(d.detail)}</span>`:""}</span><span class="sc">${esc(scTxt(c.a))}</span>${withEdit?`<button class="ed" data-ed="${i}">Edit</button>`:""}</li>`;
+}
+function b3Text(p){const v=Object.entries(p.b3||{}).filter(e=>e[1]).map(e=>e[1]===true?e[0]:e[1]);return v.join(", ")}
+
+function optBtns(list,val,attr,dis){return list.map(o=>`<button class="opt ${val===o.k?"sel":""}" data-${attr}="${esc(o.k)}" ${dis?"disabled":""}>${esc(o.k)}</button>`).join("")}
+function subRow(items,val,attr,q){return `<div class="q">${esc(q)}</div><div class="row">${items.map(v=>`<button class="sub ${val===v?"sel":""}" data-${attr}="${esc(v)}">${esc(v)}</button>`).join("")}</div>`}
+function renderEntry(){
+  const c=ctxNow(),srv=c.srv;
+  $("wSv").textContent=P(srv);$("wRt").textContent=P(1-srv);$("wB3").textContent=P(srv);
+  $("oSv").innerHTML=optBtns(SERVES,sel.sv,"sv");
+  const sv=SERVES.find(o=>o.k===sel.sv);
+  if(SERVE_POPUP)$("sSv").innerHTML=!sv?'<div class="hint">Tap a serve to pick its version.</div>':sv.v.length?`<div class="chosen"><span>Version: <b>${esc(sel.svv||"none picked")}</b></span><button data-pop="1">Change</button></div>`:'<div class="hint">No versions for this serve.</div>';
+  else $("sSv").innerHTML=!sv?'<div class="hint">Pick a serve to see its versions.</div>':sv.v.length?subRow(sv.v,sel.svv,"svv","Version"):'<div class="hint">No versions for this serve.</div>';
+  $("oRt").innerHTML=optBtns(RETURNS,sel.rt,"rt");
+  const rt=RETURNS.find(o=>o.k===sel.rt);
+  $("sRt").innerHTML=!rt?'<div class="hint">Pick a return to see its versions.</div>':rt.v.length?subRow(rt.v,sel.rtv,"rtv","Version"):'<div class="hint">No versions for this return.</div>';
+  const b=BALL3[sel.rt];let h="";
+  if(!b)h='<div class="hint">Ball 3 options follow the return. Pick a return first, or skip if the point ended.</div>';
+  else{
+    h+=`<div class="hint" style="padding:0">After a ${esc(sel.rt.toLowerCase())} return</div>`;
+    if(b.toggles)h+=`<div class="subs" style="border:0;padding:0"><div class="q">Tap all that apply</div><div class="opts">${b.toggles.map(t=>`<button class="sub tog ${sel.b3[t]?"sel":""}" data-tog="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>`;
+    if(b.groups)h+=b.groups.map((g,gi)=>`<div class="subs" style="border:0;padding:0"><div class="q">${esc(g[0])}</div><div class="opts">${g[1].map(v=>`<button class="sub ${sel.b3[g[0]]===v?"sel":""}" data-grp-${gi}="${esc(v)}">${esc(v)}</button>`).join("")}</div></div>`).join("");
+  }
+  $("oB3").innerHTML=h;
+  $("oWin").innerHTML=[0,1].map(i=>`<button class="opt ${sel.win===i?"sel":""}" data-win="${i}" ${sel.out==="off"?"disabled":""}>${esc(P(i))}</button>`).join("");
+  $("oOut").innerHTML=OUTCOMES.filter(o=>c.play?o[0]!=="chase":o[0]!=="off").map(o=>{const dim=sel.win==null&&o[0]!=="off";return `<button class="opt ${sel.out===o[0]?"sel":""} ${dim?"dim":""}" data-out="${o[0]}" ${dim?'disabled aria-disabled="true"':""}>${o[1]}</button>`}).join("");
+  $("oChase").innerHTML=sel.out==="chase"&&sel.chase!=null?`<div class="chosen"><span>Chase: <b>${esc(CH[sel.chase])}</b></span><button id="chg">Change</button></div>`:"";
+  const ok=sel.out==="off"||(sel.win!=null&&sel.out&&(sel.out!=="chase"||sel.chase!=null));
+  const r=$("rec");r.disabled=!ok;r.textContent=editing!=null?"Save changes":sel.out==="chase"&&sel.chase==null&&sel.win!=null?"Pick the chase…":"Record point";
+  if(sel.out==="chase"&&sel.chase==null&&sel.win!=null)r.disabled=false;
+  $("undo").disabled=!M.points.length||editing!=null;
+}
+function renderAll(){
+  let h="",g=null;
+  for(let i=M.points.length-1;i>=0;i--){const c=D.ctx[i],b=c.b,key=`Set ${b.st[0]+b.st[1]+1} · game ${b.gm[0]+b.gm[1]+1} (games ${b.gm[0]}–${b.gm[1]})`;
+    if(key!==g){if(g!==null)h+="</ol>";g=key;h+=`<h3>${esc(key)}</h3><ol>`}h+=row(i,true)}
+  $("pl").innerHTML=M.points.length?h+"</ol>":'<p class="empty" style="margin-top:16px">No points yet.</p>';
+  $("allc").textContent=M.points.length+(M.points.length===1?" point":" points")+", newest first. Tap Edit to change a point; the score updates from there on.";
+}
+function render(){replay();renderBoard();renderEntry();if(view==="all")renderAll()}
+
+/* ---------------- entry interactions ---------------- */
+document.querySelector(".board").addEventListener("click",e=>{
+  const t=e.target.closest("button");if(!t)return;const d=t.dataset;
+  if(d.sv!=null){sel.sv=sel.sv===d.sv?null:d.sv;sel.svv=null;if(SERVE_POPUP&&sel.sv)openPop()}
+  else if(d.pop)openPop();
+  else if(d.svv!=null)sel.svv=sel.svv===d.svv?null:d.svv;
+  else if(d.rt!=null){sel.rt=sel.rt===d.rt?null:d.rt;sel.rtv=null;sel.b3={}}
+  else if(d.rtv!=null)sel.rtv=sel.rtv===d.rtv?null:d.rtv;
+  else if(d.tog!=null)sel.b3[d.tog]=!sel.b3[d.tog];
+  else if(Object.keys(d).some(k=>k.startsWith("grp-"))){const k=Object.keys(d).find(k=>k.startsWith("grp-")),gi=+k.slice(4),q=BALL3[sel.rt].groups[gi][0];sel.b3[q]=sel.b3[q]===d[k]?null:d[k]}
+  else if(d.win!=null){const v=+d.win;sel.win=sel.win===v?null:v;if(sel.win==null&&sel.out!=="off"){sel.out=null;sel.chase=null}if(sel.out==="chase"&&sel.win!=null&&sel.chase==null)openSheet()}
+  else if(d.out!=null){sel.out=sel.out===d.out?null:d.out;if(sel.out==="off")sel.win=null;if(sel.out!=="chase")sel.chase=null;if(sel.out==="chase"&&sel.win!=null&&sel.chase==null)openSheet()}
+  else if(t.id==="chg"){openSheet(sel.chase)}
+  renderEntry();
+});
+function pointFromSel(){return{sv:sel.sv,svv:sel.svv,rt:sel.rt,rtv:sel.rtv,b3:clone(sel.b3),win:sel.out==="off"?null:sel.win,out:sel.out,chase:sel.out==="chase"?sel.chase:null,t:Date.now()}}
+$("rec").addEventListener("click",()=>{
+  if(sel.out==="chase"&&sel.chase==null){openSheet();return}
+  if(editing!=null){const old=M.points[editing];const p=pointFromSel();p.t=old.t;M.points[editing]=p;const k=editing;editing=null;sel=blank();render();persist(k)}
+  else{M.points.push(pointFromSel());sel=blank();render();persist(M.points.length-1)}
+});
+$("undo").addEventListener("click",()=>{if(!M.points.length||editing!=null)return;M.points.pop();sel=blank();render();persist(M.points.length)});
+$("cancelEdit").addEventListener("click",()=>{editing=null;sel=blank();render()});
+let delArm=false;
+$("delPt").addEventListener("click",()=>{if(!delArm){delArm=true;$("delPt").textContent="Tap again to delete";setTimeout(()=>{delArm=false;$("delPt").textContent="Delete point"},3000);return}
+  delArm=false;$("delPt").textContent="Delete point";const k=editing;M.points.splice(k,1);editing=null;sel=blank();render();persist(k,true)});
+$("toAll").addEventListener("click",()=>show("all"));
+$("allx").addEventListener("click",()=>show("score"));
+$("pl").addEventListener("click",e=>{const b=e.target.closest("[data-ed]");if(!b)return;editing=+b.dataset.ed;const p=M.points[editing];sel={sv:p.sv,svv:p.svv,rt:p.rt,rtv:p.rtv,b3:clone(p.b3||{}),win:p.win,out:p.out,chase:p.chase};show("score")});
+function show(v){view=v;$("vAll").hidden=v!=="all";$("vHome").hidden=v!=="home";$("vSetup").hidden=v!=="setup";$("vScore").hidden=false;if(v==="all")renderAll();if(v==="home")renderHome();if(v==="score")render()}
+
+function openPop(){const sv=SERVES.find(o=>o.k===sel.sv);if(!sv||!sv.v.length)return;
+  $("popT").textContent=sv.k;$("popO").innerHTML=sv.v.map(v=>`<button class="opt ${sel.svv===v?"sel":""}" data-pv="${esc(v)}">${esc(v)}</button>`).join("");
+  setTimeout(()=>$("pop").classList.add("open"),90)}
+function closePop(){$("pop").classList.remove("open");renderEntry()}
+$("popO").addEventListener("click",e=>{const b=e.target.closest("[data-pv]");if(!b)return;sel.svv=b.dataset.pv;closePop()});
+$("popSkip").addEventListener("click",closePop);
+$("popUndo").addEventListener("click",()=>{sel.sv=null;sel.svv=null;closePop()});
+$("pop").addEventListener("click",e=>{if(e.target.id==="pop")closePop()});
+document.addEventListener("keydown",e=>{if($("pop").classList.contains("open")&&e.key==="Escape")closePop()});
+
+/* ---------------- saving: your account (private to you) when available, and this browser as a backup ---------------- */
+const store={db:null,uid:null,checked:false};
+let saveMsg="",wq=Promise.resolve();
+const LSK="rtscorer.matches";
+function lsAll(){try{return JSON.parse(localStorage.getItem(LSK)||"{}")}catch(e){return{}}}
+/* chases are stored by name so the chase list can change without breaking saved matches */
+const ptsOut=ps=>ps.map(p=>p.chase==null?p:Object.assign({},p,{chase:CH[p.chase]??p.chase}));
+const ptsIn=ps=>ps.map(p=>typeof p.chase==="string"?Object.assign({},p,{chase:CH.indexOf(p.chase)>=0?CH.indexOf(p.chase):null,lost:CH.indexOf(p.chase)<0?p.chase:undefined}):p);
+const mOut=m=>Object.assign({},m,{points:ptsOut(m.points)});
+const mIn=m=>m&&Object.assign({},m,{points:ptsIn(m.points||[])});
+function lsPut(m){m=mOut(m);try{const a=lsAll();a[m.id]=m;localStorage.setItem(LSK,JSON.stringify(a));return true}catch(e){return false}}
+function lsDel(id){try{const a=lsAll();delete a[id];localStorage.setItem(LSK,JSON.stringify(a))}catch(e){}}
+const CHUNK=100,cid=k=>"c"+String(k).padStart(3,"0");
+function summary(m){replayFor(m);return{n:m.points.length,score:`Sets ${D2.st[0]}–${D2.st[1]}, games ${D2.gm[0]}–${D2.gm[1]}, ${scTxt(D2)}`}}
+let D2=null;function replayFor(m){let s=startState(m.meta);m.points.forEach(p=>apply(s,p,m.meta));D2=s}
+function persist(fromIdx,shifted){
+  if(M.sample)return;
+  const m=M;m.updated=Date.now();const local=lsPut(m);
+  if(!store.db){saveMsg=local?"Saved on this device":"NOT SAVED: device storage full or blocked. Export a CSV now.";renderBoard();return}
+  saveMsg="Saving…";renderBoard();
+  const first=Math.floor(Math.max(0,fromIdx-(shifted?0:0))/CHUNK);
+  const lastK=Math.floor(Math.max(0,m.points.length)/CHUNK);
+  const meta=clone(m.meta),sum=summary(m),pts=ptsOut(clone(m.points)),id=m.id,upd=m.updated;
+  wq=wq.then(async()=>{
+    const base=store.db.collection("data/users/"+store.uid).doc(id);
+    await base.set({kind:"match",meta,n:sum.n,score:sum.score,updated:upd});
+    for(let k=first;k<=lastK+(shifted?1:0);k++){await base.collection("chunks").doc(cid(k)).set({points:pts.slice(k*CHUNK,k*CHUNK+CHUNK)})}
+    saveMsg="Saved";
+  }).catch(e=>{saveMsg=e&&e.code==="quota_exceeded"?"Account storage full; saved in this browser only":"Couldn't save to your account; saved in this browser"}).then(()=>{if(view==="score")renderBoard()});
+}
+async function initStore(){
+  try{if(navigator.storage&&navigator.storage.persist)await navigator.storage.persist()}catch(e){}
+  store.checked=true;if(view==="home")renderHome();
+}
+let homeList=[];
+async function renderHome(){
+  $("storeNote").textContent="Matches are saved on this device only. Export a CSV after each match, and make a backup now and then.";
+  const local=Object.values(lsAll()).map(m=>({id:m.id,meta:m.meta,n:m.points.length,updated:m.updated||0,src:"local"}));
+  let list=local;
+  if(store.db){
+    try{
+      const t=new Promise((_,rej)=>setTimeout(()=>rej({code:"timeout"}),10000));
+      const snap=await Promise.race([store.db.collection("data/users/"+store.uid).where("kind","==","match").get(),t]);
+      const remote=snap.docs.map(d=>{const x=d.data();return{id:d.id,meta:x.meta,n:x.n,score:x.score,updated:x.updated||0,src:"db"}});
+      const ids=new Set(remote.map(r=>r.id));list=remote.concat(local.filter(l=>!ids.has(l.id)));
+    }catch(e){$("storeNote").textContent="Couldn't reach your account just now; showing matches saved in this browser."}
+  }
+  list.sort((a,b)=>b.updated-a.updated);homeList=list;
+  $("mlist").innerHTML=list.length?list.map(m=>`<div class="mrow"><div><b>${esc(m.meta.p[0])} v ${esc(m.meta.p[1])}</b><span class="d">${esc([m.meta.event,m.meta.date].filter(Boolean).join(" · "))} · ${m.n} point${m.n===1?"":"s"}${m.score?" · "+esc(m.score):""}</span></div><div class="acts"><button data-open="${esc(m.id)}">Open</button><button data-csv="${esc(m.id)}">CSV</button><button data-del="${esc(m.id)}" class="danger">Delete</button></div></div>`).join(""):'<div class="empty">No saved matches yet. Start a new match to begin.</div>';
+}
+async function loadMatch(id){
+  const loc=lsAll()[id];
+  if(store.db){
+    try{const base=store.db.collection("data/users/"+store.uid).doc(id);const ms=await base.get();
+      if(ms.exists){const x=ms.data();const cs=await base.collection("chunks").get();let pts=[];cs.docs.slice().sort((a,b)=>a.id<b.id?-1:1).forEach(d=>{pts=pts.concat(d.data().points||[])});
+        pts=pts.slice(0,x.n);const m=mIn({id,meta:clone(x.meta),points:clone(pts),updated:x.updated});
+        if(loc&&(loc.updated||0)>(m.updated||0))return mIn(clone(loc));return m}}catch(e){}
+  }
+  return loc?mIn(clone(loc)):null;
+}
+$("mlist").addEventListener("click",async e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.open){b.textContent="Opening…";const m=await loadMatch(b.dataset.open);if(m){M=m;editing=null;sel=blank();saveMsg="Saved on this device";setCur(m.id);show("score")}else b.textContent="Couldn't open"}
+  if(b.dataset.csv){const m=await loadMatch(b.dataset.csv);if(m)exportCsv(m)}
+  if(b.dataset.del){if(b.dataset.arm!=="1"){b.dataset.arm="1";b.textContent="Tap again to delete";setTimeout(()=>{b.dataset.arm="";b.textContent="Delete"},3000);return}
+    const id=b.dataset.del;lsDel(id);
+    if(store.db){try{const base=store.db.collection("data/users/"+store.uid).doc(id);const cs=await base.collection("chunks").get();for(const d of cs.docs)await base.collection("chunks").doc(d.id).delete();await base.delete()}catch(e){}}
+    renderHome()}
+});
+$("toHome").addEventListener("click",()=>{setCur(null);show("home")});
+function setCur(id){try{id?localStorage.setItem("rtscorer.current",id):localStorage.removeItem("rtscorer.current")}catch(e){}}
+$("bkOut").addEventListener("click",()=>{const all=lsAll(),n=Object.keys(all).length;offer(`RT Scorer backup ${today()}.json`,JSON.stringify({app:"rtscorer",v:1,saved:Date.now(),matches:all}),"Backup",`${n} match${n===1?"":"es"} · keep this file somewhere safe (Files or Google Drive)`)});
+$("bkIn").addEventListener("change",async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{const d=JSON.parse(await f.text());if(!d||d.app!=="rtscorer"||!d.matches)throw 0;const a=lsAll();let added=0,kept=0;
+    for(const [id,m] of Object.entries(d.matches)){if(!a[id]||(m.updated||0)>(a[id].updated||0)){a[id]=m;added++}else kept++}
+    localStorage.setItem(LSK,JSON.stringify(a));await renderHome();$("storeNote").textContent=`Restored ${added} match${added===1?"":"es"}${kept?`; kept ${kept} newer on this device`:""}.`}
+  catch(err){$("storeNote").textContent="That file isn't an RT Scorer backup, or storage is full."}});
+$("openSample").addEventListener("click",()=>{M=sample();editing=null;sel=blank();show("score")});
+$("newM").addEventListener("click",()=>{["fA","fB","fEv"].forEach(i=>$(i).value="");$("fDt").value=today();$("fGps").value=6;["sA","sB","gA","gB"].forEach(i=>$(i).value=0);$("pA").value=0;$("pB").value=0;$("fPart").open=false;$("fErr").textContent="";show("setup");$("fA").focus()});
+$("fCancel").addEventListener("click",()=>show("home"));
+$("fSd").addEventListener("click",e=>{const b=e.target.closest("[data-v]");if(!b)return;document.querySelectorAll("#fSd button").forEach(x=>x.classList.toggle("on",x===b))});
+["fA","fB"].forEach((f,i)=>$(f).addEventListener("input",()=>{$(i?"lB":"lA").textContent=$(f).value.trim()||(i?"Hazard end":"Service end")}));
+$("fGo").addEventListener("click",()=>{
+  const a=$("fA").value.trim(),b=$("fB").value.trim();
+  if(!a||!b){$("fErr").textContent="Enter both players.";return}
+  const n=id=>Math.max(0,parseInt($(id).value,10)||0);
+  let pa=+$("pA").value,pb=+$("pB").value;if(pa===4&&pb===4){pa=pb=3}if(pa===4)pb=3;if(pb===4)pa=3;
+  const meta={p:[a,b],event:$("fEv").value.trim(),date:$("fDt").value||today(),gps:Math.max(1,n("fGps")||6),sudden:document.querySelector("#fSd .on").dataset.v==="1",start:{st:[n("sA"),n("sB")],gm:[n("gA"),n("gB")],pts:[pa,pb]}};
+  M={id:"m"+Date.now().toString(36),meta,points:[],updated:Date.now()};editing=null;sel=blank();saveMsg="";setCur(M.id);
+  show("score");persist(0);
+});
+
+/* ---------------- CSV export ---------------- */
+function csvFor(m){
+  const keep=M;M=m;replay();
+  const H=["match","event","date","point","set","games_before","score_before","server","receiver","situation","chase_played","chase_played_side","chase_played_rank","chase_attacker","serve","serve_version","return","return_version","ball3_after","ball3_detail","winner","outcome","chase_laid","chase_laid_side","chase_laid_rank","chase_laid_group","chase_result","game_won_by","score_after","games_after","sets_after","ends_changed","warning","recorded_at"];
+  const q=v=>{v=v==null?"":String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const mt=`${m.meta.p[0]} v ${m.meta.p[1]}`;
+  const rows=m.points.map((p,i)=>{const c=D.ctx[i],b=c.b,a=c.a,laid=p.out==="chase"&&!c.play,o=OUTCOMES.find(x=>x[0]===p.out);
+    const t=new Date(p.t||0),ts=`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+    return[mt,m.meta.event,m.meta.date,i+1,b.st[0]+b.st[1]+1,`${b.gm[0]}–${b.gm[1]}`,scTxt(b),m.meta.p[c.srv],m.meta.p[1-c.srv],c.sit,c.cp!=null?CH[c.cp]:"",c.cp!=null?(c.cp<NS?"Service":"Hazard"):"",rank(c.cp),c.att!=null?m.meta.p[c.att]:"",
+      p.sv,p.svv,p.rt,p.rtv,p.rt&&BALL3[p.rt]?p.rt:"",b3Text(p),p.win!=null?m.meta.p[p.win]:"",o?o[1].replace("…",""):"",
+      laid?CH[p.chase]:"",laid?(p.chase<NS?"Service":"Hazard"):"",laid?rank(p.chase):"",laid?SIT(p.chase):"",c.r.cres||"",c.r.game!=null?m.meta.p[c.r.game]:"",scTxt(a),`${a.gm[0]}–${a.gm[1]}`,`${a.st[0]}–${a.st[1]}`,c.r.change?"Yes":"",c.r.warn||"",ts].map(q).join(",")});
+  M=keep;if(M)replay();
+  return [H.join(",")].concat(rows).join("\n")+"\n";
+}
+const fname=m=>(`${last(m.meta.p[0])} v ${last(m.meta.p[1])} ${m.meta.date}`).replace(/[^A-Za-z0-9 ._-]/g,"").replace(/\s+/g," ").trim()+".csv";
+let outFile=null;
+function offer(name,text,title,note){outFile={name,text,type:name.endsWith(".json")?"application/json":"text/csv"};$("csvH").textContent=title;$("csvTxt").value=text;$("csvNote").textContent=note;
+  $("csvShare").hidden=!(navigator.canShare&&navigator.canShare({files:[new File(["x"],"x.csv",{type:"text/csv"})]}));$("vCsv").hidden=false}
+async function exportCsv(m){offer(fname(m),csvFor(m),"CSV export",fname(m)+" · Save or send it to Files, Google Drive or email, then open it in Google Sheets")}
+$("csvShare").addEventListener("click",async()=>{if(!outFile)return;try{await navigator.share({files:[new File([outFile.text],outFile.name,{type:outFile.type})],title:outFile.name})}catch(e){}});
+$("csvDl").addEventListener("click",()=>{if(!outFile)return;const u=URL.createObjectURL(new Blob([outFile.text],{type:outFile.type}));const a=document.createElement("a");a.href=u;a.download=outFile.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)});
+$("exp1").addEventListener("click",()=>exportCsv(M));
+$("csvX").addEventListener("click",()=>{$("vCsv").hidden=true});
+$("csvCopy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("csvTxt").value);$("csvCopy").textContent="Copied"}catch(e){$("csvTxt").select();$("csvCopy").textContent="Selected, press copy"}setTimeout(()=>$("csvCopy").textContent="Copy",2000)});
+
+/* ---------------- sample match (for trying the app) ---------------- */
+function sample(){
+  const m={id:"sample",sample:true,meta:{p:["B. Taylor-Matthews","N. Howell"],event:"Sample match",date:today(),gps:6,sudden:false,start:{st:[1,0],gm:[2,2],pts:[0,0]}},points:[]};
+  const P_=(sv,svv,rt,rtv,b3,win,out,chase)=>m.points.push({sv,svv,rt,rtv,b3,win,out,chase:chase??null,t:Date.now()});
+  P_("Railroad","Fast","Force","Left side",{"Did he get it?":"Yes, anywhere else"},0,"target");
+  P_("Demi pique","1 bounce","Volley","Cross court",{"Volleyed it":true},1,"target");
+  P_("Railroad","Slow","Boast",null,{"Did he get it?":"Yes, comfortable"},0,"forced");
+  P_("Underarm twist","His wall first","Other (cut)","Down the line",{"Direction":"Down the line","Did he get it?":"No"},0,"unforced");
+  P_("Bobble",null,"Force","Main wall",{"Did he get it?":"Yes, onto back penthouse"},0,"target");
+  P_("Railroad","Fast","Volley","Force",{"Volleyed it":true,"Hit back wall first":true},0,"forced");
+  P_("Demi pique","2 bounces","Boast",null,{"Did he get it?":"Yes, but lifted"},1,"chase",CH.indexOf("Worse than 2 yards"));
+  P_("High serve","Return from left side","Other (cut)","Cross court",{"Direction":"Cross court","Did he get it?":"Yes"},1,"target");
+  return m;
+}
+
+let cur=27;
+function setChase(i){sel.chase=i;if(sel.out!=="chase")sel.out="chase";renderEntry()}
+/* chase sheet */
+const floor=$("floor"),rail=$("rail");
+const LG=CH.indexOf("Last Gallery"),HD=CH.indexOf("Hazard the Door");
+let mode="S";
+const list=()=>mode==="S"?[...Array(NS).keys()]:mode==="H"?CH.slice(NS).map((c,k)=>NS+k):CH.map((c,k)=>k);
+/* slot positions: service runs back wall → net, Chase the Line sits on the net; hazard runs net → hazard end, Hazard the Line on the net */
+/* slot positions, with extra room between the Line and First Gallery, and across the net */
+const POS={};
+/* Hazard side to scale: yards from the service line (2G is a yard beyond 2, then two yards each to the Door, First Gallery and the Line) */
+const HYD={"Hazard better than half a yard":.25,"Hazard half a yard":.5,"Hazard better than a yard":.75,"Hazard one yard":1,"Hazard worse than a yard":1.25,"Hazard 1 and 2":1.5,"Hazard better than two":1.75,"Hazard two yards":2,"Hazard worse than two":2.25,"Hazard half a yard worse than 2":2.5,"Hazard better than Second Gallery":2.75,"Hazard the Second Gallery":3,"Hazard worse than Second Gallery":3.5,"Hazard better than the Door":4.5,"Hazard the Door":5,"Hazard worse than the Door":5.5,"Hazard better than First Gallery":6.5,"Hazard First Gallery":7,"Hazard worse than First Gallery":7.5,"Hazard better than the Line":8.5,"Hazard the Line":9};
+/* short grey guide marks halfway across the two-yard gaps (not chases) */
+const HMID=[4,6,8];
+const hx=yd=>3+(9-yd)/(9-.25)*94;
+function layout(){
+  if(mode==="H"){list().forEach(i=>POS[i]=hx(HYD[CH[i]]));return}
+  const L=list(),g=[0];
+  for(let k=1;k<L.length;k++){const a=CH[L[k-1]],b=CH[L[k]];
+    g.push(g[k-1]+((/Line$/.test(a)&&/First Gallery$/.test(b))||(/First Gallery$/.test(a)&&/Line$/.test(b))?2.5:(L[k-1]===NS-1&&L[k]===NS)?2:1))}
+  const tot=g[g.length-1],lo=mode==="A"?1.5:2.5,span=mode==="A"?97:95;
+  L.forEach((i,k)=>POS[i]=lo+g[k]/tot*span);
+}
+function pct(i){return POS[i]}
+function netX(){return mode==="S"?pct(NS-1):mode==="H"?pct(NS):(pct(NS-1)+pct(NS))/2}
+function buildCourt(){
+  layout();
+  const L=list(),half=mode==="H"?1.5:(pct(L[1])-pct(L[0]))/2;
+  let h="";
+  /* only painted lines: every half yard up to the Last Gallery, then the gallery lines; better/worse spots get no mark */
+  const LG2=CH.indexOf("Last Gallery");
+  const EXTRA=["1/2 yard worse than Last Gallery","A yard worse than Last Gallery","A yard better than Second Gallery"];
+  const painted=i=>EXTRA.includes(CH[i])||(!/^(Hazard )?(better|worse|nearly|a yard|more than)/i.test(CH[i])&&!(i>LG2&&i<NS&&/^1\/2/.test(CH[i])));
+  const halfY=i=>/half a yard|\band\b|^1\/2/i.test(CH[i])||CH[i]==="A yard better than Second Gallery";
+  L.forEach(i=>{if(!painted(i)||/Line$/.test(CH[i]))return;h+=`<span class="tk a ${halfY(i)?"hy":""}" style="left:${pct(i)}%"></span>`});
+  const gz=(a,b)=>L.includes(a)&&L.includes(b)?`<span class="gal" style="left:${pct(a)}%;width:${pct(b)-pct(a)}%">Galleries</span>`:"";
+  if(mode==="H")HMID.forEach(y=>{h+=`<span class="tk a hy" style="left:${hx(y)}%"></span>`});
+  h+=`<span class="net" style="left:${netX()}%"></span>`;
+  floor.innerHTML=h;
+  const nx=netX(),E=[];
+  if(mode!=="H")E.push(`<span class="end" style="left:0">Back wall</span>`);
+  if(mode!=="S")E.push(`<span class="end" style="right:0">Hazard end</span>`);
+  $("ends").innerHTML=E.join("");
+  const J=(mode==="S"?JS:mode==="H"?JH:JS.concat(JH));
+  $("labs").innerHTML=J.filter(j=>!/Line$/.test(j[1])).map(j=>`<span style="left:${pct(CH.indexOf(j[1]))}%">${esc(j[0])}</span>`).join("");
+  $("bk").innerHTML=BK.filter(b=>L.includes(b[1])).map(b=>{const ps=L.filter(i=>i>=b[1]&&i<=b[2]).map(pct),x=Math.max(.5,Math.min(...ps)-half),w=Math.min(99.5,Math.max(...ps)+half)-x;return `<span data-b="${esc(b[0])}" style="left:calc(${x}% + 2px);width:calc(${w}% - 4px)">${esc(b[0])}</span>`}).join("");
+  const jb=l=>l.map(j=>`<button class="jb" data-j="${CH.indexOf(j[1])}">${esc(j[0])}</button>`).join("");
+  $("jS").innerHTML=mode==="H"?"":jb(JS);$("jH").innerHTML=mode==="S"?"":jb(JH);
+  $("lS").hidden=$("jS").hidden=mode==="H";$("lH").hidden=$("jH").hidden=mode==="S";
+  document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
+  document.querySelector(".court").style.minWidth=mode==="A"?"760px":"600px";
+}
+function setIdx(i){
+  const L=list();
+  cur=Math.max(L[0],Math.min(L[L.length-1],i));
+  $("mk").style.left=pct(cur)+"%";
+  $("cname").textContent=CH[cur];
+  $("cmeta").innerHTML=(cur<NS?"Service end":"Hazard side")+" · group <b>"+esc(bucket(cur))+"</b>";
+  const p=$("prev"),n=$("next"),a=cur>L[0],z=cur<L[L.length-1];
+  p.disabled=!a;n.disabled=!z;
+  p.innerHTML="<b>‹</b>"+(a?esc(CH[cur-1]):"");
+  n.innerHTML="<b>›</b>"+(z?esc(CH[cur+1]):"");
+  document.querySelectorAll("#bk span").forEach(s=>s.classList.toggle("on",s.dataset.b===bucket(cur)));
+  document.querySelectorAll(".jb").forEach(b=>b.classList.toggle("sel",+b.dataset.j===cur));
+}
+function setMode(m){
+  mode=m;buildCourt();
+  const L=list();setIdx(L.includes(cur)?cur:(m==="H"?HD:LG));
+}
+function fromX(x){
+  const r=floor.getBoundingClientRect(),f=(x-r.left)/r.width*100;
+  let best=cur,d=1e9;list().forEach(i=>{const e=Math.abs(pct(i)-f);if(e<d){d=e;best=i}});return best;
+}
+let drag=false;
+rail.addEventListener("pointerdown",e=>{drag=true;rail.setPointerCapture(e.pointerId);setIdx(fromX(e.clientX))});
+rail.addEventListener("pointermove",e=>{if(drag){const i=fromX(e.clientX);if(i!==cur)setIdx(i)}});
+const stop=()=>{drag=false};rail.addEventListener("pointerup",stop);rail.addEventListener("pointercancel",stop);
+$("prev").addEventListener("click",()=>setIdx(cur-1));
+$("next").addEventListener("click",()=>setIdx(cur+1));
+$("seg").addEventListener("click",e=>{const b=e.target.closest("[data-m]");if(b)setMode(b.dataset.m)});
+document.querySelector(".jumps").addEventListener("click",e=>{const b=e.target.closest("[data-j]");if(b)setIdx(+b.dataset.j)});
+function openSheet(start){$("sheet").classList.add("open");const jp=document.querySelector(".jumps");jp.style.minHeight="";let m=0;["H","S"].forEach(v=>{mode=v;buildCourt();m=Math.max(m,jp.offsetHeight)});jp.style.minHeight=m+"px";cur=start??LG;setMode(cur>=NS?"H":"S");$("sheet").classList.add("open");$("veil").classList.add("open")}
+function closeSheet(){$("sheet").classList.remove("open");$("veil").classList.remove("open")}
+$("cancel").addEventListener("click",closeSheet);$("veil").addEventListener("click",closeSheet);
+$("conf").addEventListener("click",()=>{closeSheet();setChase(cur)});
+document.addEventListener("keydown",e=>{if(!$("sheet").classList.contains("open"))return;if(e.key==="ArrowLeft")setIdx(cur-1);if(e.key==="ArrowRight")setIdx(cur+1);if(e.key==="Escape")closeSheet();if(e.key==="Enter"){closeSheet();setChase(cur)}});
+
+
+
+sel=blank();
+{let cur=null;try{cur=localStorage.getItem("rtscorer.current")}catch(e){}const m=cur&&lsAll()[cur];
+ if(m){M=mIn(clone(m));saveMsg="Saved on this device";show("score")}else{M=sample();replay();show("home")}}
+initStore();
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
